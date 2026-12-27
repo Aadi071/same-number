@@ -31,7 +31,7 @@ let n = 0; const timer = setInterval(() => { n = Math.min(1204, n + 86); orders.
 fetch("/live").then((answer) => answer.text()).then((text) => { live.textContent = text });
 </script>`),
   "/reports": page("Reports", select("Last 30 days"), `<table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>
-<tr><td>Total revenue</td><td>₹4.3L</td></tr><tr><td>Orders</td><td>1,204</td></tr><tr><td>Refunds</td><td>₹18.3K</td></tr><tr><td>Active users</td><td><span id="live">311</span></td></tr><tr><td>Average order</td><td>—</td></tr></tbody></table>
+<tr><td>Total revenue</td><td>₹4.2L</td></tr><tr><td>Orders</td><td>1,204</td></tr><tr><td>Refunds</td><td>₹18.3K</td></tr><tr><td>Active users</td><td><span id="live">311</span></td></tr><tr><td>Average order</td><td>₹349</td></tr></tbody></table>
 <script>fetch("/live").then((answer) => answer.text()).then((text) => { live.textContent = text })</script>`),
   "/customers": page("Customers", toggle("30D"), `<div class="cards">${cardBelow("Orders", "1,204")}${cardBelow("New customers", "86")}${cardBelow("Returning customers", "412")}</div>`),
   "/marketing": page("Marketing", toggle("7D"), `<dl><dt>Conversion rate</dt><dd>4.1%</dd><dt>Clicks</dt><dd>18,220</dd><dt>New customers</dt><dd>21</dd></dl>`),
