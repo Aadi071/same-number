@@ -1,0 +1,27 @@
+name: Wrong result
+description: A finding is not a problem, a problem is missing, or a label is wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `same-number --list` for this number
+      description: Change private numbers and names first. One line per page is enough when it shows the problem
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: code
+    attributes:
+      label: The HTML around the number
+      description: From the browser, with its label. Other numbers and names are fine
+      render: html
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and why
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions of same-number, Playwright and Node

@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "same-number report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pages", "metrics", "notes"],
+  "properties": {
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["page", "url", "problem", "numbers", "unlabelled"],
+        "properties": {
+          "page": { "type": "string", "description": "As it was given, such as /reports" },
+          "url": { "type": "string", "description": "The address in the end" },
+          "problem": { "type": ["string", "null"], "description": "Why the page could not be read" },
+          "numbers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["label", "text", "how", "low", "high", "unit", "missing", "filters"], "properties": { "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" } } } },
+          "unlabelled": { "type": "array", "items": { "type": "string" }, "description": "Numbers without a clear label" }
+        }
+      }
+    },
+    "metrics": {
+      "type": "array",
+      "description": "Every metric that is shown in at least two places",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "status", "reason", "places"],
+        "properties": {
+          "label": { "type": "string" },
+          "status": { "enum": ["differs", "check", "changing", "agrees", "skipped"], "description": "Only \"differs\" gives exit code 1" },
+          "reason": { "type": "string", "description": "Empty when it agrees" },
+          "places": {
+            "type": "array",
+            "minItems": 2,
+            "items": { "type": "object", "additionalProperties": false, "required": ["page", "label", "text", "how", "low", "high", "unit", "missing", "filters"], "properties": { "page": { "type": "string" }, "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" } } }
+          }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "definitions": {
+    "label": { "type": "string" },
+    "text": { "type": "string", "description": "The number as the page shows it" },
+    "how": { "enum": ["attribute", "linked", "table", "text", "nearby", "plugin"], "description": "How the label was found" },
+    "low": { "type": ["number", "null"], "description": "The lowest value that the text can stand for. null when there is no end or no value" },
+    "high": { "type": ["number", "null"] },
+    "unit": { "type": ["string", "null"], "description": "Such as INR, % or GB" },
+    "missing": { "type": "boolean", "description": "The page shows \"—\" or \"N/A\"" },
+    "filters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Such as { \"range\": \"Last 30 days\" }" }
+  }
+}

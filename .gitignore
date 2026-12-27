@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+*.log
+# Pictures of findings can show business data, and a saved login is a key to the app.
+same-number.html
+login.json
