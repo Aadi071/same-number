@@ -9,10 +9,21 @@ export interface RawNumber {
   /** The date range that applies. "several" when the page shows more than one, and it is not clear which. */
   range: { text: string; control: boolean; whole: boolean } | "several" | null;
   filters: [name: string, value: string][];
+  /** The address that the number or its card links to. */
+  link: string | null;
 }
 
 export interface RawPage {
   numbers: RawNumber[];
+  /** Texts that say how long a list is. Their marks follow those of the numbers. */
+  counts: string[];
+  /** The date range that the page is set to. */
+  range: RawNumber["range"];
+  /** There is a table with rows, so "No results" is about something else. */
+  filled: boolean;
+  heading: string;
+  /** Elements with data-metric and a text with digits that could not be read. */
+  unread: [metric: string, text: string][];
   /** The page has a field for a password. */
   login: boolean;
 }
@@ -24,11 +35,20 @@ export interface Mark {
   frame: Element[];
 }
 
+/** What the texts of a page are. */
+export interface Known {
+  words: [text: string, kind: Kind, period: boolean][];
+  /** Texts that say how long a list is. `whole` when a part of the text would say something else. */
+  counts: [text: string, whole: boolean][];
+  /** Texts with one number in them, for data-metric. */
+  inside: string[];
+}
+
 /**
  * Runs inside the page, so it can use nothing from outside this function.
- * Without `words`, it returns all short texts. With what each text is, it returns the numbers and their labels.
+ * Without `given`, it returns all short texts. With what each text is, it returns the numbers and their labels.
  */
-export function inPage(words: [text: string, kind: Kind, period: boolean][] | null): { texts: string[]; page: RawPage; marks: Mark[] } {
+export function inPage(given: Known | null): { texts: string[]; page: RawPage; marks: Mark[] } {
   interface Piece {
     kind: Kind;
     text: string;
@@ -42,7 +62,7 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
   const CONTROLS = "button,select,input,textarea,[role=button],[role=combobox],[role=tab],[role=radio],[role=option],[role=switch],[role=checkbox],[role=menuitem],[role=menuitemradio]";
   const SKIPPED = "script,style,noscript,template,svg,canvas,video,audio,iframe,object,code,pre,nav,[role=navigation],[role=menu],[role=menubar],[role=contentinfo],[contenteditable=true]";
 
-  const known = new Map((words ?? []).map(([text, kind, period]) => [text, { kind, period }]));
+  const known = new Map((given?.words ?? []).map(([text, kind, period]) => [text, { kind, period }]));
   const tidy = (text: string): string => text.replace(/[ \t\r\n\f]+/g, " ").trim();
   const textOf = (el: Element): string => ((el.textContent ?? "").length > 400 ? "" : tidy((el as HTMLElement).innerText ?? el.textContent ?? ""));
   const up = (node: Node): Element | null => {
@@ -64,6 +84,9 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
   };
   const skipped = (el: Element): boolean => el.matches(SKIPPED) || (el.localName === "footer" && !el.closest("main,article,section,aside"));
 
+  /** The pages of a list, often with "1–20 of 134". */
+  const paging = (el: Element): boolean => el.matches("nav,[role=navigation]") && /pagin/i.test(`${el.getAttribute("aria-label")} ${el.getAttribute("class")}`);
+
   // A card can be a button as a whole. Smaller ones are controls.
   const isControl = (el: Element): boolean => {
     if (el.matches("select,input,textarea")) return true;
@@ -79,13 +102,13 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
     return textOf(el);
   };
 
-  if (!words) {
+  if (!given) {
     const texts = new Set<string>();
     const keep = (text: string): void => {
       if (text && text.length <= LONGEST) texts.add(text);
     };
     const collect = (el: Element): void => {
-      if (skipped(el) || hidden(el)) return;
+      if ((skipped(el) && !paging(el)) || hidden(el)) return;
       keep(el.matches("select,input,textarea") ? (el.matches("[type=password]") ? "" : chosen(el)) : textOf(el));
       for (const child of childrenOf(el)) {
         if (child instanceof Text) keep(tidy(child.data));
@@ -93,7 +116,7 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
       }
     };
     if (document.body) collect(document.body);
-    return { texts: [...texts], page: { numbers: [], login: false }, marks: [] };
+    return { texts: [...texts], page: { numbers: [], counts: [], range: null, filled: false, heading: "", unread: [], login: false }, marks: [] };
   }
 
   // 1. Cut the page into pieces: numbers, texts and controls, in the order of the page.
@@ -116,7 +139,20 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
     const [before, after] = [el.previousSibling, el.nextSibling];
     return getComputedStyle(el).display === "inline" && before instanceof Text && after instanceof Text && /\p{L}{2}[^:]*$/u.test(before.data) && !/:\s*$/.test(before.data) && /\p{L}{2}/u.test(after.data);
   };
+  const inside = new Set(given.inside);
+  const unread: RawPage["unread"] = [];
   const visit = (el: Element): void => {
+    const from = pieces.length;
+    cut(el);
+    // data-metric around "12 hosts": the text as a whole is the number.
+    if (!el.matches("[data-metric]") || pieces.length === from || pieces.slice(from).some(({ kind }) => isNumber(kind))) return;
+    const text = textOf(el);
+    if (inside.has(text)) {
+      pieces.length = from;
+      add("number", text, el, el.getBoundingClientRect());
+    } else if (/\d/.test(text)) unread.push([el.getAttribute("data-metric")!, text]);
+  };
+  const cut = (el: Element): void => {
     if (skipped(el) || hidden(el)) return;
     if (isControl(el)) {
       if (el.matches("input[type=password]")) login = true;
@@ -127,8 +163,9 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
     if (el instanceof HTMLLabelElement && el.control?.matches("[type=radio],[type=checkbox]")) return void controls.add(el.control);
     const text = textOf(el);
     const word = known.get(text);
-    if (word && word.kind !== "opaque" && (isNumber(word.kind) || word.kind === "period")) return add(isNumber(word.kind) && inSentence(el) ? "noise" : word.kind, text, el, el.getBoundingClientRect());
-    if (text && flat(el)) return add(word?.kind ?? "noise", text, el, el.getBoundingClientRect());
+    // Something around the element with the name must not hide it.
+    if (word && word.kind !== "opaque" && (isNumber(word.kind) || word.kind === "period") && !el.querySelector("[data-metric],[aria-labelledby]")) return add(isNumber(word.kind) && inSentence(el) ? "noise" : word.kind, text, el, el.getBoundingClientRect());
+    if (text && !el.querySelector("[data-metric]") && flat(el)) return add(word?.kind ?? "noise", text, el, el.getBoundingClientRect());
     for (const child of childrenOf(el)) {
       if (child instanceof Element) visit(child);
       else if (child instanceof Text && tidy(child.data)) {
@@ -381,6 +418,44 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
     return (cell && inTable(value, cell)) ?? nearby(value);
   };
 
+  /** The address behind a number: it is in a link, or its card has one link, such as "View all". */
+  const linkOf = (value: Piece): string | null => {
+    const address = (el: Element): string => (el instanceof HTMLAnchorElement && /^https?:/.test(el.href) && !/^#(?!!?\/)/.test(el.getAttribute("href")!) ? el.href : "");
+    const around = closest(value, "a[href]");
+    if (around) return address(around) || null;
+    for (const at of value.path) {
+      if (valuesIn(at).length > 1 || at.matches("body,main,tr,[role=row]") || at.getBoundingClientRect().height > 400) return null;
+      const links = new Set([...at.querySelectorAll("a[href]")].map(address).filter(Boolean));
+      if (links.size) return links.size === 1 ? [...links][0]! : null;
+    }
+    return null;
+  };
+
+  // 4. How long the list of this page is.
+  const counting = new Map(given.counts);
+  const lengths = new Map<string, Element>();
+  const filled = [...document.querySelectorAll("tbody tr,[role=row]")].some((row) => row.querySelectorAll("td,[role=cell],[role=gridcell]").length > 1 && row.checkVisibility());
+  const seek = (el: Element): void => {
+    if ((skipped(el) && !paging(el)) || hidden(el) || el.matches(`a,${CONTROLS}`)) return;
+    // The cells of a table are about its rows. Only "No hosts found" can be there instead of rows.
+    if (el.matches("tbody,[role=row]") && filled) return;
+    const text = textOf(el);
+    // "12 hosts" and a button next to it are not one text.
+    const one = counting.has(text) && !el.querySelector(`a,td,${CONTROLS}`);
+    const keep = (its: string): void => void (lengths.has(its) || lengths.set(its, el));
+    if (one && (counting.get(text) || [...el.querySelectorAll("*")].every((part) => getComputedStyle(part).display === "inline"))) return keep(text);
+    const before = lengths.size;
+    for (const child of childrenOf(el)) {
+      if (child instanceof Element) seek(child);
+      else if (child instanceof Text && counting.has(tidy(child.data))) keep(tidy(child.data));
+    }
+    // The number and what is counted can be in two boxes.
+    if (one && lengths.size === before) keep(text);
+  };
+  if (document.body) seek(document.body);
+  const set = [...new Set(ranges.filter(({ control }) => control).map(({ text }) => text))];
+  const title = [...document.querySelectorAll("h1")].find((el) => el.checkVisibility());
+
   const named = values.map(name);
   const itsRange = values.map(rangeOf);
   // One text is the label of one number, the closest. The same label can be used again for another date range.
@@ -398,15 +473,21 @@ export function inPage(words: [text: string, kind: Kind, period: boolean][] | nu
 
   return {
     texts: [],
-    marks: values.map(({ el }, i) => ({ number: el, label: named[i]!.at ?? null, frame: named[i]!.frame })),
+    marks: [...values.map(({ el }, i): Mark => ({ number: el, label: named[i]!.at ?? null, frame: named[i]!.frame })), ...[...lengths.values()].map((el): Mark => ({ number: el, label: null, frame: [el] }))],
     page: {
       login,
+      counts: [...lengths.keys()],
+      range: set.length > 1 || set[0] === "" ? "several" : set[0] ? { text: set[0], control: true, whole: true } : null,
+      filled,
+      heading: title ? textOf(title) : "",
+      unread,
       numbers: values.map((value, i) => ({
         text: value.text,
         label: named[i]!.label,
         side: named[i]!.side || value.kind === "opaque",
         range: itsRange[i]!,
         filters: filters.filter(({ scope }) => scope && value.path.includes(scope)).map(({ name, text }): [string, string] => [name, text]),
+        link: linkOf(value),
       })),
     },
   };

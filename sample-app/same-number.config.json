@@ -1,4 +1,4 @@
 {
   "baseUrl": "http://localhost:3000",
-  "pages": ["/", "/reports", "/customers", "/marketing", "/clients/7"]
+  "pages": ["/", "/reports", "/customers", "/marketing", "/clients/7", "/products?stock=low"]
 }

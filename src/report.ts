@@ -1,3 +1,5 @@
+import { leadsToList } from "./counts.js";
+import { sameAddress } from "./filters.js";
 import type { Found, Metric, Report, Status } from "./types.js";
 
 export const FORMATS = ["text", "json", "github"] as const;
@@ -31,7 +33,8 @@ export function headline(report: Report): string {
 
 export function coverage(report: Report): string {
   const read = report.pages.filter(({ problem }) => !problem);
-  const numbers = read.reduce((sum, page) => sum + page.numbers.length, 0);
+  const lists = new Set(report.metrics.flatMap(({ places }) => places.filter(({ how }) => how === "count").map(({ page }) => page)));
+  const numbers = read.reduce((sum, page) => sum + page.numbers.length, lists.size);
   const lost = read.reduce((sum, page) => sum + page.unlabelled.length, 0);
   const [agree, changing, skipped] = (["agrees", "changing", "skipped"] as const).map((status) => withStatus(report, status).length) as [number, number, number];
   const rest = [agree && `${agree.toLocaleString("en-US")} ${agree === 1 ? "agrees" : "agree"}`, changing && `${changing} changing`, skipped && `${skipped.toLocaleString("en-US")} not compared`].filter(Boolean);
@@ -42,6 +45,23 @@ export function coverage(report: Report): string {
 export function tip(report: Report): string {
   return withStatus(report, "check").some(({ reason }) => /date range of .* not known/.test(reason)) ? 'Name the date range of your app under "filters", or what a page always shows under "shows", in same-number.config.json. Then these checks become certain.' : "";
 }
+
+/** Links to the list of what a number counts, when that page was not given. */
+export function unlisted({ pages }: Report): string[] {
+  const links = pages.flatMap(({ url, numbers }) =>
+    numbers.flatMap((one) => {
+      if (one.link === null || !URL.canParse(one.link, url)) return [];
+      const { href, origin } = new URL(one.link, url);
+      return origin === new URL(url).origin && leadsToList(one, href) && !pages.some((page) => sameAddress(page.url, href)) ? [one.link] : [];
+    }),
+  );
+  return [...new Set(links)];
+}
+
+const linkTip = (report: Report): string => {
+  const [first, ...more] = unlisted(report);
+  return first === undefined ? "" : `A number links to ${visible(first)}${more.length ? `, and ${count(more.length, "more link")} like this` : ""}. Add that page, and its list is compared with the number.`;
+};
 
 function table(rows: string[][], indent: string): string[] {
   const widths = rows[0]?.map((_, i) => Math.max(...rows.map((row) => row[i]!.length))) ?? [];
@@ -77,22 +97,23 @@ export function text(report: Report, verbose = false): string {
   if (lines.length && lines.at(-1) !== "") lines.push("");
   const said = [...report.pages.filter(({ problem }) => problem).map(({ page, problem }) => `Not read: ${visible(page)}, ${visible(problem!)}`), ...report.notes.map((note) => `Note: ${visible(note)}`)];
   if (said.length) lines.push(...said, "");
-  if (tip(report)) lines.push(`Tip: ${tip(report)}`, "");
+  for (const one of [tip(report), linkTip(report)]) if (one) lines.push(`Tip: ${one}`, "");
   return [...lines, `${headline(report)}. ${coverage(report)}`].join("\n");
 }
 
 /** Everything that was read, page by page. */
 export function list(report: Report): string {
   const lines: string[] = [];
-  for (const { page, problem, numbers, unlabelled } of report.pages) {
+  for (const { page, problem, numbers, unlabelled, counts } of report.pages) {
     lines.push(visible(page));
     if (problem) lines.push(`  Not read: ${visible(problem)}`);
     else if (!numbers.length) lines.push("  No numbers with a label");
-    lines.push(...table(numbers.map((one) => [visible(one.label), visible(one.text), one.how, visible(filtersOf(one))]), "  "));
+    lines.push(...table(numbers.map((one) => [visible(one.label), visible(one.text), one.how, visible(filtersOf(one)), one.link === null ? "" : `links to ${visible(one.link)}`]), "  "));
+    if (counts.length) lines.push(`  Length of a list: ${visible(counts.slice(0, 5).join(", "))}${counts.length > 5 ? ` and ${counts.length - 5} more` : ""}`);
     if (unlabelled.length) lines.push(`  Without a clear label: ${visible(unlabelled.slice(0, 20).join(", "))}${unlabelled.length > 20 ? ` and ${unlabelled.length - 20} more` : ""}`);
     lines.push("");
   }
-  return [...lines, ...report.notes.map((note) => `Note: ${visible(note)}`), ...(report.notes.length ? [""] : []), "The third column says how the label was found."].join("\n");
+  return [...lines, ...report.notes.map((note) => `Note: ${visible(note)}`), ...(report.notes.length ? [""] : []), ...(linkTip(report) ? [`Tip: ${linkTip(report)}`, ""] : []), "The third column says how the label was found."].join("\n");
 }
 
 /** Text from the pages goes into code marks, so it cannot add links, mentions or markup to a comment. */

@@ -10,7 +10,7 @@ const TOTAL_ROW = /^(grand |sub)?totals?:?$|^sum:?$/i;
 const PLAIN_COLUMN = /^(value|values|amount|count|total|number|result|figure|#)$/i;
 
 /** How a label was found. */
-export type How = "attribute" | "linked" | "table" | "text" | "nearby" | "plugin";
+export type How = "attribute" | "linked" | "table" | "text" | "nearby" | "plugin" | "count";
 export interface RawLabel {
   how: How;
   text?: string | null;

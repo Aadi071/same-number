@@ -1,4 +1,5 @@
 import type { Config } from "./config.js";
+import { leadsTo } from "./counts.js";
 import { compareFilters, type Filters, type Relation } from "./filters.js";
 import { isGeneral, keyOf } from "./labels.js";
 import { meaning, overlap, overlapIfCut, sameUnit, show, type Reading } from "./numbers.js";
@@ -13,6 +14,14 @@ export interface Entry {
   /** null when the page shows "—". */
   reading: Reading | null;
   filters: Filters;
+  /** The full address that the number links to. */
+  link?: string;
+  /** The address of its page, as it was opened and in the end. */
+  at?: string[];
+  /** Why it is not certain that this is the same metric. */
+  unsure?: string;
+  /** Why it cannot be compared. */
+  skip?: string;
 }
 
 type Outcome = { status: Exclude<Status, "changing">; reason: string };
@@ -30,8 +39,23 @@ function difference(a: Entry, b: Entry): string {
   return `The difference is ${show(Number(apart.toFixed(6)), a.reading!)} (${part < 0.1 ? "less than 0.1" : part.toFixed(1).replace(/\.0$/, "")}%)`;
 }
 
+/** The number that links to the page of the other one, and the other one. */
+const linked = (a: Entry, b: Entry): [from: Entry, to: Entry] | null => (leadsTo(a.link, b.at) ? [a, b] : leadsTo(b.link, a.at) ? [b, a] : null);
+
+function relate(a: Entry, b: Entry, named: string[], complete: boolean): Relation {
+  const pair = linked(a, b);
+  if (!pair) return compareFilters(a, b, named, complete);
+  // The link says which filters the other page has, and the number is about them. Only the date range can still be another one.
+  const [from, to] = pair;
+  const kept = new Map([...from.filters].filter(([name, { item }]) => !item || to.filters.has(name)));
+  const asked = new Map([...to.filters].filter(([name]) => name === "range" || kept.has(name)));
+  return compareFilters({ page: from.page, filters: kept }, { page: to.page, filters: asked }, named, complete);
+}
+
 function comparePair(a: Entry, b: Entry, relation: Relation): Outcome {
   const maybe = (reason: string): Outcome => ({ status: "check", reason });
+  const [skip, unsure] = [a.skip ?? b.skip, a.unsure ?? b.unsure];
+  if (skip) return { status: "skipped", reason: skip };
   if (relation.same === false) return { status: "skipped", reason: `pages use ${relation.reason}`.replace(/^pages use (.*) is about/, "$1 is about") };
   if (!a.reading || !b.reading) {
     if (!a.reading && !b.reading) return { status: "skipped", reason: "no page shows a value" };
@@ -44,7 +68,9 @@ function comparePair(a: Entry, b: Entry, relation: Relation): Outcome {
   if (overlap(a.reading, b.reading)) return { status: "agrees", reason: "" };
   if (overlapIfCut(a.reading, b.reading)) return maybe("these fit only if a page cuts digits off instead of rounding");
   if (units === null) return maybe("only one of them has a unit");
-  return relation.same ? { status: "differs", reason: difference(a, b) } : maybe(relation.reason);
+  if (!relation.same || unsure) return maybe(unsure ?? relation.reason);
+  const from = linked(a, b)?.[0].page;
+  return { status: "differs", reason: `${difference(a, b)}${from === undefined ? "" : `. The number on ${from} links to the other page`}` };
 }
 
 const ORDER: Status[] = ["differs", "check", "changing", "agrees", "skipped"];
@@ -54,7 +80,7 @@ export function compareAll(entries: Entry[], config: Pick<Config, "same" | "diff
   const groups = new Map(config.same.flatMap((group) => group.map((label) => [keyOf(label), group[0]!] as const)));
   const different = new Map(config.different.map(({ label, reason }) => [keyOf(label), reason]));
   const [named, complete] = [Object.keys(config.filters ?? {}), config.filters !== undefined];
-  const related = (a: Entry, b: Entry): Relation => compareFilters(a, b, named, complete);
+  const related = (a: Entry, b: Entry): Relation => relate(a, b, named, complete);
 
   const byLabel = new Map<string, Entry[]>();
   for (const entry of entries) {
@@ -79,7 +105,9 @@ export function compareAll(entries: Entry[], config: Pick<Config, "same" | "diff
       metric("skipped", `different by your config file: ${reason}`, all);
       continue;
     }
-    if (isGeneral(label) && !groups.has(key)) {
+    // "Pending" says too little, but a link makes clear what it is about.
+    const general = isGeneral(label) && !groups.has(key);
+    if (general && !all.some((a, i) => all.slice(i + 1).some((b) => linked(a, b)))) {
       if (new Set(all.map(({ page }) => page)).size > 1) metric("skipped", "the label is too general", all);
       continue;
     }
@@ -90,11 +118,10 @@ export function compareAll(entries: Entry[], config: Pick<Config, "same" | "diff
       const clash = here.some((a, i) => here.slice(i + 1).some((b) => related(a, b).same !== false && (!a.reading || !b.reading ? a.reading !== b.reading : !overlap(a.reading, b.reading))));
       if (clash) repeated.set(page, here.length);
     }
-    const usable = all.filter(({ page }) => !repeated.has(page));
     const outcomes: { pair: [Entry, Entry]; outcome: Outcome; relation: Relation }[] = [];
-    usable.forEach((a, i) => {
-      for (const b of usable.slice(i + 1)) {
-        if (a.page === b.page) continue;
+    all.forEach((a, i) => {
+      for (const b of all.slice(i + 1)) {
+        if (a.page === b.page || (!linked(a, b) && (general || repeated.has(a.page) || repeated.has(b.page)))) continue;
         const relation = related(a, b);
         outcomes.push({ pair: [a, b], outcome: comparePair(a, b, relation), relation });
       }
@@ -109,7 +136,7 @@ export function compareAll(entries: Entry[], config: Pick<Config, "same" | "diff
     const places = new Set(chosen.flatMap(({ pair }) => pair));
     // Pages that agree with one side help to see which side is alone.
     if (best === "differs") for (const { pair, relation, outcome } of outcomes) if (relation.same && outcome.status === "agrees" && pair.some((one) => places.has(one))) pair.forEach((one) => places.add(one));
-    metric(best, chosen[0]!.outcome.reason, usable.filter((entry) => places.has(entry)));
+    metric(best, chosen[0]!.outcome.reason, all.filter((entry) => places.has(entry)));
   }
   return metrics.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 }

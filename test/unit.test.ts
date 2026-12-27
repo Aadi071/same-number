@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { compareAll, type Entry } from "../dist/compare.js";
 import { parseConfig } from "../dist/config.js";
-import { compareFilters, filtersOf, fromAddress, parameter } from "../dist/filters.js";
+import { counts } from "../dist/counts.js";
+import { compareFilters, filtersOf, fromAddress, parameter, sameAddress } from "../dist/filters.js";
 import { isGeneral, keyOf, readLabel } from "../dist/labels.js";
 import { meaning, overlap, overlapIfCut, parseNumber, sameUnit } from "../dist/numbers.js";
 import { parsePeriod, samePeriod } from "../dist/periods.js";
@@ -158,7 +159,7 @@ test("a period inside a card wins over the one of the page", () => {
 
 const entry = (name: string, label: string, text: string, range = "Last 30 days"): Entry => {
   const reading = parseNumber(text);
-  return { ...page(name, range), index: 0, reading, found: { label, text, how: "nearby", low: 0, high: 0, unit: null, missing: !reading, filters: {} } };
+  return { ...page(name, range), index: 0, reading, found: { label, text, how: "nearby", low: 0, high: 0, unit: null, missing: !reading, link: null, filters: {} } };
 };
 const result = (entries: Entry[], config = {}): string[] => compareAll(entries, { same: [], different: [], ...config }).map(({ label, status, reason }) => `${label}: ${status}${reason && `, ${reason}`}`);
 
@@ -212,4 +213,90 @@ test.for([
   ['{ "timeout": 0 }', '"timeout" must be a number'],
 ])("the config %s is refused", ([text, message]) => {
   expect(() => parseConfig(text!)).toThrow(message);
+});
+
+const middle = ({ low, high }: { low: number; high: number }): number => (high === Infinity ? low : (low + high) / 2);
+test.for<[string, number[], string]>([
+  ["12 hosts", [12], "hosts"],
+  ["1,204 failed orders", [1204], "failed orders"],
+  ["Showing 12 hosts", [12], "hosts"],
+  ["Total: 12 items", [12], "items"],
+  ["12 results found.", [12], "results"],
+  ["57 total", [57], ""],
+  ["Showing 57", [57], ""],
+  ["1–20 of 134", [134], ""],
+  ["1-20 of 1.2K hosts", [1200], "hosts"],
+  ["Showing 1 to 10 of 57 entries", [57], "entries"],
+  ["Showing 1 to 5 of 5 entries (filtered from 57 total entries)", [5], "entries"],
+  ["Displaying orders 1\u00a0-\u00a025 of 134 in total", [134], ""],
+  ["Showing 20 of 134", [20, 134], ""],
+  ["12 of 134 hosts", [12, 134], "hosts"],
+  ["Hosts (12)", [12], "Hosts"],
+  ["99+ alerts", [99], "alerts"],
+  ["No Dag found", [0], "Dag"],
+  ["No hosts match your filters", [0], "hosts"],
+  ["Nothing found", [0], ""],
+])("%s says how long a list is", ([text, numbers, of]) => {
+  const count = new Words([], "").count(text)!;
+  expect([count.readings.map(middle), count.of]).toEqual([numbers, of]);
+});
+
+test.for(["12", "Orders", "3 of 10", "3 / 10", "Page 1 of 12", "10 rows per page", "0 of 10 row(s) selected.", "12 minutes ago", "Step 2 of 4", "₹400 sales", "Orders: 12", "Windows 11", "2 GB of 10 GB", "0.04 Gwei", "45 sec", "12.1 hosts"])("%s does not say how long a list is", (text) => {
+  expect(new Words([], "").count(text)).toBeNull();
+});
+
+test("1.204 in a language with a comma for decimals is not the length of a list, and gives no note", () => {
+  const words = new Words([], "de");
+  expect([words.count("1.204 Bestellungen"), words.unsure.size, words.count("12 Bestellungen")?.of]).toEqual([null, 0, "Bestellungen"]);
+});
+
+test.for<[string, number | null]>([
+  ["12 hosts", 12],
+  ["You have 12 new orders", 12],
+  ["1–20 of 134 hosts", 134],
+  ["₹4,20,000 in sales", 420000],
+  ["Sales of $1.2M so far", 1200000],
+  ["up to 12% off", 12],
+  ["12 of 134 hosts", null],
+  ["Q3 orders: 12", null],
+  ["Version v12", null],
+  ["Today at 12:30", null],
+  ["27 Dec 2026", null],
+])("data-metric on the text %s gives %s", ([text, value]) => {
+  const reading = new Words([], "").inside(text);
+  expect(reading && middle(reading)).toBe(value);
+});
+
+test.for<[string, string, string, ReturnType<typeof counts>]>([
+  ["Low disk space hosts", "/hosts?low_disk_space=32", "hosts", "same"],
+  ["Queued Dags", "/dags?last_dag_run_state=queued", "Dag", "same"],
+  ["Pending", "/orders?status=pending", "orders", "same"],
+  ["Pending orders", "/orders?status=pending", "", "same"],
+  ["Pending orders", "/orders/pending", "orders", "same"],
+  ["Orders", "/orders", "orders", "same"],
+  ["Total orders", "/orders", "results", "same"],
+  ["Acme / Orders", "/clients/7/orders?name=acme", "orders", "same"],
+  // The filter has another name, so it is not certain.
+  ["Active Dags", "/dags?paused=false", "Dags", "maybe"],
+  // The list of all customers is longer than the number of new ones.
+  ["New customers", "/customers", "customers", null],
+  ["New customers", "/customers?range=7d", "customers", null],
+  ["Customers", "/orders?status=pending", "orders", null],
+  ["Orders per customer", "/orders?status=paid", "orders", null],
+  ["Pending orders", "/orders?status=pending", "teams", null],
+  ["Pending orders", "/orders?status=pending", "failed orders", null],
+  ["Total", "/orders?status=pending", "orders", null],
+])("%s with a link to %s, which counts %s: %s", ([label, link, of, expected]) => {
+  expect(counts(label, `http://x${link}`, "", of)).toBe(expected);
+});
+
+test("a filter that the page of the card has too does not make the list special", () => {
+  const link = "http://x/orders?store=5";
+  expect([counts("New orders", link, "", "orders"), counts("New orders", link, "", "orders", fromAddress("http://x/?store=5"))]).toEqual(["maybe", null]);
+});
+
+test("two addresses of the same page", () => {
+  const same = (a: string, b: string): boolean => sameAddress(`http://x${a}`, `http://x${b}`);
+  expect([same("/a?b=1&c=2", "/a/?c=2&b=1&page=1&sort=name"), same("/a?b=1", "/a"), same("/a?tab=new", "/a?tab=old"), same("/#/a?b=1", "/#/a?b=1&page=2"), same("/#/a", "/#/b"), same("/a#top", "/a")]).toEqual([true, false, false, true, false, true]);
+  expect(sameAddress("http://x/a", "http://y/a")).toBe(false);
 });

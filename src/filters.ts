@@ -30,6 +30,34 @@ export function parameter(address: string, name: string): string | null {
   return new URLSearchParams(hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "").get(name) || searchParams.get(name) || null;
 }
 
+/** Parts of an address that only say how a list is shown. */
+const SHOWN = /^(utm_.*|page|p|sort.*|order.*|dir|direction|limit|per_?page|page_?size|size|offset|ref|fbclid|gclid)$/i;
+
+/** The path of an address, and its filters without the date range and without those that the page of the link has too. */
+export function filtersIn(address: string, own?: Filters): { path: string; filters: string[] } {
+  const filters = [...fromAddress(address)].filter(([name, { shown }]) => name !== RANGE && own?.get(name)?.shown !== shown).map(([name, { shown, item }]) => (item ? "" : `${name} ${shown}`));
+  if (!URL.canParse(address)) return { path: "", filters };
+  const { pathname, hash } = new URL(address);
+  return { path: `${pathname} ${/^#!?\//.test(hash) ? hash.split("?")[0] : ""}`, filters };
+}
+
+const read = new Map<string, string>();
+/** The same page of the app, also when the parts are in another order. */
+export function sameAddress(a: string, b: string): boolean {
+  const parts = (address: string): string => {
+    const known = read.get(address);
+    if (known !== undefined) return known;
+    if (!URL.canParse(address)) return "";
+    const { origin, pathname, searchParams, hash } = new URL(address);
+    const [route, inHash = ""] = /^#!?\//.test(hash) ? hash.split("?") : [""];
+    const asked = [...searchParams, ...new URLSearchParams(inHash)].filter(([name, value]) => value && !SHOWN.test(name)).map(String);
+    const text = JSON.stringify([origin, pathname.replace(/\/$/, ""), route!.replace(/\/$/, ""), asked.sort()]);
+    read.set(address, text);
+    return text;
+  };
+  return parts(a) !== "" && parts(a) === parts(b);
+}
+
 /** What the address says: `/clients/7?range=30d` is about client 7 and the last 30 days. With `complete`, only dates and items count. */
 export function fromAddress(address: string, complete = false): Filters {
   const filters: Filters = new Map();

@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, JSHandle, Page, Request } from "@playwrig
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { inPage, type Mark, type RawPage } from "./extract.js";
+import { inPage, type Known, type Mark, type RawPage } from "./extract.js";
 import { parameter } from "./filters.js";
 import { SetupError } from "./types.js";
 import type { Words } from "./words.js";
@@ -116,7 +116,7 @@ export interface Visit {
   marks?: JSHandle<Mark[]>;
 }
 
-const EMPTY: RawPage = { numbers: [], login: false };
+const EMPTY: RawPage = { numbers: [], counts: [], range: null, filled: false, heading: "", unread: [], login: false };
 
 function explain(error: Error, seconds: number): string {
   const first = error.message.split("\n")[0]!.replace(/^page\.goto: /, "");
@@ -159,11 +159,18 @@ async function readOpen(page: Page, open: Open, timeout: number, filters: Record
   const lang = await page.evaluate(() => document.documentElement.lang);
   const its = words(lang);
   const { texts } = await page.evaluate(inPage, null);
-  const kinds = texts.map((text): [string, ReturnType<Words["word"]>["kind"], boolean] => {
-    const { kind, period } = its.word(text);
-    return [text, kind, period];
-  });
-  const result = await page.evaluateHandle(inPage, kinds);
+  const known: Known = {
+    words: texts.map((text) => {
+      const { kind, period } = its.word(text);
+      return [text, kind, period];
+    }),
+    counts: texts.flatMap((text) => {
+      const count = its.count(text);
+      return count ? [[text, count.whole] as [string, boolean]] : [];
+    }),
+    inside: texts.filter((text) => /\d/.test(text) && its.inside(text)),
+  };
+  const result = await page.evaluateHandle(inPage, known);
   const raw = await result.evaluate((all) => all.page);
   if (raw.login) return failed("this page asks for a login. See --login");
 

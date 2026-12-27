@@ -28,6 +28,8 @@ export interface Found {
   missing: boolean;
   /** Such as `{ "range": "Last 30 days" }`. */
   filters: Record<string, string>;
+  /** Where the number links to. It is never opened. */
+  link: string | null;
 }
 
 export interface Place extends Found {
@@ -53,6 +55,8 @@ export interface PageReport {
   numbers: Found[];
   /** Numbers without a label that says something. */
   unlabelled: string[];
+  /** Texts that say how long a list is, such as "12 hosts". They are compared with a number that links to this page. */
+  counts: string[];
 }
 
 export interface Report {

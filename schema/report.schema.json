@@ -10,13 +10,14 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["page", "url", "problem", "numbers", "unlabelled"],
+        "required": ["page", "url", "problem", "numbers", "unlabelled", "counts"],
         "properties": {
           "page": { "type": "string", "description": "As it was given, such as /reports" },
           "url": { "type": "string", "description": "The address in the end" },
           "problem": { "type": ["string", "null"], "description": "Why the page could not be read" },
-          "numbers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["label", "text", "how", "low", "high", "unit", "missing", "filters"], "properties": { "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" } } } },
-          "unlabelled": { "type": "array", "items": { "type": "string" }, "description": "Numbers without a clear label" }
+          "numbers": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["label", "text", "how", "low", "high", "unit", "missing", "filters", "link"], "properties": { "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" }, "link": { "$ref": "#/definitions/link" } } } },
+          "unlabelled": { "type": "array", "items": { "type": "string" }, "description": "Numbers without a clear label" },
+          "counts": { "type": "array", "items": { "type": "string" }, "description": "Texts that say how long a list is, such as \"12 hosts\"" }
         }
       }
     },
@@ -34,7 +35,7 @@
           "places": {
             "type": "array",
             "minItems": 2,
-            "items": { "type": "object", "additionalProperties": false, "required": ["page", "label", "text", "how", "low", "high", "unit", "missing", "filters"], "properties": { "page": { "type": "string" }, "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" } } }
+            "items": { "type": "object", "additionalProperties": false, "required": ["page", "label", "text", "how", "low", "high", "unit", "missing", "filters", "link"], "properties": { "page": { "type": "string" }, "label": { "$ref": "#/definitions/label" }, "text": { "$ref": "#/definitions/text" }, "how": { "$ref": "#/definitions/how" }, "low": { "$ref": "#/definitions/low" }, "high": { "$ref": "#/definitions/high" }, "unit": { "$ref": "#/definitions/unit" }, "missing": { "$ref": "#/definitions/missing" }, "filters": { "$ref": "#/definitions/filters" }, "link": { "$ref": "#/definitions/link" } } }
           }
         }
       }
@@ -44,11 +45,12 @@
   "definitions": {
     "label": { "type": "string" },
     "text": { "type": "string", "description": "The number as the page shows it" },
-    "how": { "enum": ["attribute", "linked", "table", "text", "nearby", "plugin"], "description": "How the label was found" },
+    "how": { "enum": ["attribute", "linked", "table", "text", "nearby", "plugin", "count"], "description": "How the label was found. \"count\" is the length of a list, under the label of the number that links to it" },
     "low": { "type": ["number", "null"], "description": "The lowest value that the text can stand for. null when there is no end or no value" },
     "high": { "type": ["number", "null"] },
     "unit": { "type": ["string", "null"], "description": "Such as INR, % or GB" },
     "missing": { "type": "boolean", "description": "The page shows \"—\" or \"N/A\"" },
-    "filters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Such as { \"range\": \"Last 30 days\" }" }
+    "filters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Such as { \"range\": \"Last 30 days\" }" },
+    "link": { "type": ["string", "null"], "description": "Where the number links to. It is never opened" }
   }
 }

@@ -19,7 +19,7 @@ Conversion rate   not compared: pages use different date ranges
 1 metric does not agree. Read 11 numbers on 4 pages. 2 agree, 1 not compared.
 ```
 
-It only opens pages and reads them. It never clicks or types, never follows a link, and sends nothing anywhere. It does not say which value is right.
+It only opens the pages that you name, and reads them. It never clicks or types, never follows a link, and sends nothing anywhere. It does not say which value is right.
 
 ## Use it
 
@@ -78,6 +78,25 @@ That file is a key to your app, so do not commit it. A login that the app keeps 
 
 **A page about one thing** is not compared with the others: `/clients/7` shows the orders of client 7, and `/` those of all clients.
 
+## A card and the list behind it
+
+A card says "Low disk space hosts: 14", and the list behind it says "12 hosts". This happens when two queries mean almost the same. Give both pages, the list with its full address:
+
+```sh
+npx same-number http://localhost:3000/ "http://localhost:3000/hosts?low_disk_space=32"
+```
+
+```
+Low disk space hosts  does not agree
+  /                         14
+  /hosts?low_disk_space=32  12 hosts
+  The difference is 2 (14.3%). The number on / links to the other page
+```
+
+When a card links to a page that you gave, its number is compared with the length of the list there: "12 hosts", "1–20 of 134" or "No hosts found". A tip names links that you did not give.
+
+Many cards link to a longer list, such as "New customers" to all customers. So they are only compared when each word of the label is in the address or in the list: "Pending orders" and `/orders?status=pending`. When the link has a filter with another name, the result is "Check".
+
 ## Make uncertain results certain
 
 ```json
@@ -98,7 +117,7 @@ That file is a key to your app, so do not commit it. A login that the app keeps 
 
 ## How it finds the label of a number
 
-1. `data-metric="Total revenue"` on the number or around it. This always works, so use it where the rest does not.
+1. `data-metric="Total revenue"` on the number, around it, or on a text with one number, such as "12 hosts". Use it where the rest does not work.
 2. `<dt>`, `<label>` or `aria-labelledby`
 3. The row and column of a table: `Acme / Revenue`
 4. The text in the same card, above or below, or else the closest text
@@ -135,7 +154,8 @@ One comment is kept up to date, and none is made when nothing is wrong. It conta
 - Numbers drawn inside charts are not read, and neither are frames.
 - A wrong label is possible on an unusual layout. `--list` shows what was read and how.
 - Filters are read and never set. To compare another range, give an address that has it.
-- "1,204 orders" in one text is not read, only "Orders: 1,204".
+- "1,204 orders" in one text is only read with `data-metric`, or as the length of a list. "Orders: 1,204" is always read.
+- A card that opens its list with JavaScript, without a link, is not connected to it. Give both numbers the same `data-metric`.
 - One login per run.
 - The report with pictures shows your business data. It stays on your computer unless you share it.
 

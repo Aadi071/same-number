@@ -1,3 +1,4 @@
+import { readCount, type Count } from "./counts.js";
 import { parseNumber, type NumberFormat, type Reading } from "./numbers.js";
 import { parsePeriod, type Period } from "./periods.js";
 
@@ -51,16 +52,44 @@ export class Words {
   }
 
   number(text: string): Reading | null {
+    const reading = this.#read(text);
+    if (reading !== "unsure") return reading;
+    this.unsure.add(text);
+    return null;
+  }
+
+  /** How long a list is: "12 hosts" or "1–20 of 134". */
+  count(text: string): Count | null {
+    // "45 sec" is a number with a unit.
+    if (this.#read(text)) return null;
+    return readCount(text, (one) => {
+      const reading = this.#read(one);
+      return reading === "unsure" ? null : reading;
+    });
+  }
+
+  /** The number in a text that someone marked with data-metric: "You have 12 new orders". Null when there are several. */
+  inside(text: string): Reading | null {
+    const count = this.count(text);
+    if (count) return count.readings.length === 1 ? count.readings[0]! : null;
+    const [one, ...more] = text.matchAll(/\d(?:[\d.,:/'’\u00a0\u202f\u2009-]*\d)?/g);
+    if (!one || more.length) return null;
+    const [before, after] = [text.slice(0, one.index), text.slice(one.index + one[0].length)];
+    if (/[\p{L}\d]$/u.test(before) && !/\bRs$/i.test(before)) return null;
+    const sign = /(?:\p{Sc}|\bRs\.?)\s?$/iu.exec(before)?.[0] ?? "";
+    const scale = /^(?:\s?(?:[KMBLk]|Cr|lakhs?|crores?|thousand|million|billion)(?!\p{L}))?(?:\s?%|\+)?/u.exec(after)?.[0] ?? "";
+    if (!scale && /^\p{L}/u.test(after)) return null;
+    const reading = this.#read(`${sign}${one[0]}${scale}`);
+    return reading === "unsure" ? null : reading;
+  }
+
+  #read(text: string): Reading | "unsure" | null {
     for (const format of this.formats) {
       const given = format.parse(text);
       if (given) return { low: given.low, high: given.high, short: given.high - given.low > 1, indian: false, ...(given.unit && { unit: given.unit }) };
     }
     const reading = parseNumber(text);
-    if (reading && this.#comma && /^[^\d.,]*\d{1,3}[.,]\d{3}[^\d.,]*$/.test(text)) {
-      this.unsure.add(text);
-      return null;
-    }
-    return reading;
+    return reading && this.#comma && /^[^\d.,]*\d{1,3}[.,]\d{3}[^\d.,]*$/.test(text) ? "unsure" : reading;
   }
 
   period = (text: string): Period | null => parsePeriod(text);
